@@ -551,13 +551,13 @@ body.ws-dragging iframe, body.ws-dragging video { pointer-events: none; }
 }
 .ed2 .ed-top {
   background: rgba(10, 12, 20, 0.94);
-  backdrop-filter: blur(24px);
+  /* no backdrop blur: it would trap pop-ups (position: fixed) inside this box */
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   box-shadow: 0 4px 24px rgba(0, 0, 0, 0.4);
 }
 .ed2 .panel, .ed2 .ws-dock {
   background: linear-gradient(180deg, rgba(18, 20, 32, 0.85) 0%, rgba(11, 13, 22, 0.94) 100%) !important;
-  backdrop-filter: blur(20px);
+  /* no backdrop blur: it would trap pop-ups (position: fixed) inside this box */
   border: 1px solid rgba(255, 255, 255, 0.08) !important;
   border-radius: 12px;
   box-shadow: 0 12px 36px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.07) !important;
@@ -810,7 +810,7 @@ body.ws-dragging iframe, body.ws-dragging video { pointer-events: none; }
   gap: 3px;
   align-content: start;
   background: rgba(14, 16, 28, 0.96);
-  backdrop-filter: blur(24px);
+  /* no backdrop blur: it would trap pop-ups (position: fixed) inside this box */
   border: 1px solid rgba(167, 139, 250, 0.3);
   border-radius: 14px;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.7), 0 0 20px rgba(124, 58, 237, 0.2);
@@ -1314,7 +1314,7 @@ body.ws-dragging iframe, body.ws-dragging video { pointer-events: none; }
   border-radius: 14px;
   border: 1px solid rgba(167, 139, 250, 0.35);
   background: rgba(14, 16, 28, 0.97);
-  backdrop-filter: blur(24px);
+  /* no backdrop blur: it would trap pop-ups (position: fixed) inside this box */
   box-shadow: 0 24px 60px rgba(0,0,0,.7), 0 0 20px rgba(124, 58, 237, 0.2);
 }
 .find-head { display: flex; align-items: center; gap: 6px; padding: 8px 10px 6px; font-size: 12px; color: #c4b5fd; font-weight: 600; }
@@ -1430,7 +1430,7 @@ body.ws-dragging iframe, body.ws-dragging video { pointer-events: none; }
 
 /* ===== Studio layout (like CapCut / DaVinci Resolve's Edit page) ===== */
 .ed2 { display: flex !important; flex-direction: column; }
-.ed2 > .ed-top { flex: 0 0 54px; }
+.ed2 > .ed-top { flex: 0 0 54px; position: relative; z-index: 40; }   /* its blur makes a stacking layer; keep menus that open from it above the panels */
 .ed2 > .ed2-body { flex: 1 1 auto; min-height: 0; }
 .ed2-body.norail { grid-template-columns: minmax(0, 1fr) !important; }
 /* page bar along the bottom */
