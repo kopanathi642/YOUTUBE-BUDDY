@@ -286,6 +286,40 @@ def test_workflow_with_approval_gate(env):
     assert s["timeline"]["tracks"][3]["clips"][0]["asset_id"] == graded  # the approved graded clip was used
 
 
+def test_workflow_waits_for_file_still_processing_after_approval(env):
+    """Regression: on the live server a worker can still be processing the graded file when the user presses
+    Approve. The next step must wait for it, not fail with "still processing"."""
+    import time
+    from sqlalchemy.orm import Session
+    from app import db as dbm
+    from app.models import MediaAsset, MediaStatus
+    c, pid, v = env["c"], env["pid"], env["video"]
+    graph = {"nodes": [{"id": "in", "tool_id": "input", "params": {}}, {"id": "g", "tool_id": "030", "params": {"look": "warm"}},
+                       {"id": "ok", "tool_id": "approval", "params": {}}, {"id": "s", "tool_id": "092", "params": {"format": "1:1"}}],
+             "edges": [{"from": "in", "to": "g", "input": "video"}, {"from": "g", "to": "ok", "input": "video"}, {"from": "ok", "to": "s", "input": "video"}]}
+    g = run(c, pid, "118", {"graph": graph, "video": v})
+    drain()
+    st = c.get(f"/api/v1/generations/{g['id']}").json()
+    assert st["status"] == "awaiting_approval"
+    graded = uuid.UUID(st["result"]["state"]["results"]["g"]["assets"][0])
+    with Session(dbm.get_engine()) as s:  # a worker is "still processing" the graded file
+        s.get(MediaAsset, graded).status = MediaStatus.processing
+        s.commit()
+
+    def finish_later():
+        time.sleep(1.5)
+        with Session(dbm.get_engine()) as s:
+            s.get(MediaAsset, graded).status = MediaStatus.ready
+            s.commit()
+    th = threading.Thread(target=finish_later)
+    th.start()
+    assert c.post(f"/api/v1/generations/{g['id']}/approve", json={"node_id": "ok"}).status_code == 200
+    fin = done(c, g)
+    th.join()
+    assert fin["status"] == "succeeded", fin.get("error")
+    assert fin["result"]["sequence_ids"]
+
+
 def test_tool_modules_import_in_any_order():
     """The API imports pipelines first (graph validation); the worker imports engines first. Both must work."""
     import subprocess

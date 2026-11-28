@@ -358,15 +358,66 @@ def validate_graph(g: dict) -> list[dict]:
     return order
 
 
+READY_WAIT_S = 300
+
+
+def _settle(rc: RunCtx, ids) -> None:
+    """Make sure workflow-made files are processed before a step uses them.
+
+    A queued processing job is run inline right here. One a worker already picked up (for example while the
+    workflow sat at an approval gate) is waited for, so a step never starts on a half-processed file."""
+    import time
+    from datetime import datetime, timedelta, timezone
+    from ..models import Job, JobStatus, MediaAsset, MediaStatus
+    from ..worker import handle_media_process
+    from sqlalchemy import select, update
+    for aid in ids:
+        try:
+            a = rc.db.get(MediaAsset, uuid.UUID(str(aid)))
+        except ValueError:
+            continue
+        if a is None or a.status == MediaStatus.ready:
+            continue
+        j = rc.db.scalar(select(Job).where(Job.kind == "media.process", Job.payload["asset_id"].astext == str(aid), Job.status == JobStatus.queued))
+        if j:  # take the job atomically, so the worker's own ingest lane never processes the same file at the same time
+            took = rc.db.execute(update(Job).where(Job.id == j.id, Job.status == JobStatus.queued)
+                                 .values(status=JobStatus.running, worker_id="workflow", attempts=Job.attempts + 1,
+                                         lease_until=datetime.now(timezone.utc) + timedelta(seconds=READY_WAIT_S))
+                                 .returning(Job.id)).first()
+            rc.db.commit()
+            if took:
+                rc.db.refresh(j)
+            else:
+                j = None
+        if j:
+            class _W:  # minimal ctx for the media pipeline, reporting progress through the workflow job
+                db, job = rc.db, j
+                progress = staticmethod(lambda p, s=None, force=False: None)
+            os.makedirs(rc.path(f"proc-{aid}"), exist_ok=True)
+            handle_media_process(_W, rc.path(f"proc-{aid}"))
+            from .. import jobs as J
+            rc.db.refresh(j)
+            J.finish(rc.db, j, result={"asset_id": str(aid), "by": "workflow"})
+        deadline = time.monotonic() + READY_WAIT_S
+        while True:
+            rc.db.refresh(a, attribute_names=["status"])
+            if a.status != MediaStatus.processing and a.status != MediaStatus.uploading:
+                break
+            if time.monotonic() > deadline or rc.cancelled():
+                break
+            time.sleep(1)
+
+
 def _run_node(rc: RunCtx, tool_id: str, params: dict) -> dict:
     """Run one tool inline inside the workflow job; return its outputs (new asset ids are processed synchronously)."""
-    from ..worker import handle_media_process
     from .run import store_outputs
     t = TOOLS[tool_id]
     for spec in t["params"]:  # each node checks its inputs, exactly like a direct run would
         if spec["type"] not in ("media", "media_multi") or not params.get(spec["key"]):
             continue
-        for aid in (params[spec["key"]] if isinstance(params[spec["key"]], list) else [params[spec["key"]]]):
+        aids = params[spec["key"]] if isinstance(params[spec["key"]], list) else [params[spec["key"]]]
+        _settle(rc, aids)
+        for aid in aids:
             a = rc.asset_by_id(aid)
             if spec.get("accept") and a.kind not in spec["accept"]:
                 raise ToolError(f"{t['name']} needs {' or '.join(spec['accept'])} for “{spec['label']}”, but got {a.kind} ({a.filename})")
@@ -389,20 +440,7 @@ def _run_node(rc: RunCtx, tool_id: str, params: dict) -> dict:
     else:
         PIPES[e["handler"]](sub)
     ids = store_outputs(sub)
-    # make outputs usable by the next node right away
-    from ..models import Job, JobStatus
-    from sqlalchemy import select
-    for aid in ids:
-        j = rc.db.scalar(select(Job).where(Job.kind == "media.process", Job.payload["asset_id"].astext == aid, Job.status == JobStatus.queued))
-        if j:
-            class _W:  # minimal ctx for the media pipeline, reporting progress through the workflow job
-                db, job = rc.db, j
-                progress = staticmethod(lambda p, s=None, force=False: None)
-            os.makedirs(rc.path(f"proc-{aid}"), exist_ok=True)
-            handle_media_process(_W, rc.path(f"proc-{aid}"))
-            from .. import jobs as J
-            rc.db.refresh(j)
-            J.finish(rc.db, j, result={"asset_id": aid, "by": "workflow"})
+    _settle(rc, ids)  # make outputs usable by the next node right away
     rc.sequences += sub.sequences
     return {"assets": ids, "result": sub.result, "sequences": sub.sequences, "model": sub.model}
 

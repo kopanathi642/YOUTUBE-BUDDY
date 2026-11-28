@@ -54,6 +54,8 @@ class RunCtx:
         a = self.db.get(MediaAsset, uuid.UUID(str(aid)))
         if a is None or a.deleted_at or a.workspace_id != self.gen.workspace_id:
             raise ToolError("An input file no longer exists")
+        if a.status in (MediaStatus.failed, MediaStatus.rejected):
+            raise ToolError(f"“{a.filename}” could not be processed — upload it again or pick another file")
         if a.status != MediaStatus.ready:
             raise ToolError(f"“{a.filename}” is still processing — try again when it is ready")
         return a
