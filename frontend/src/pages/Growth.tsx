@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Rocket, LayoutDashboard, Sparkles, MessageCircle, Brain, Users, CalendarDays, Bot, Send, BarChart3, BookOpen, Plus, RefreshCw, Trash2,
-  Info, ExternalLink, Play, Check, Wand2, ChevronLeft, ChevronRight } from "lucide-react";
+  Info, ExternalLink, Play, Check, Wand2, ChevronLeft, ChevronRight, Workflow } from "lucide-react";
 import { api } from "../api";
 import { useAuth, useToast } from "../App";
 import UniverseShell from "../components/UniverseShell";
 import { num } from "./Channel";
+import GrowthAutomations from "./GrowthAutomations";
 import "../growth.css";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -19,6 +20,7 @@ const TABS = [
   { id: "intel", label: "Content intelligence", icon: Brain },
   { id: "competitors", label: "Competitor research", icon: Users },
   { id: "calendar", label: "Content calendar", icon: CalendarDays },
+  { id: "flows", label: "Automations", icon: Workflow },
   { id: "automation", label: "Automation center", icon: Bot },
   { id: "publish", label: "Publishing studio", icon: Send },
   { id: "performance", label: "Performance", icon: BarChart3 },
@@ -395,6 +397,7 @@ export default function Growth() {
         {tab === "intel" && <Intel ov={ov} perf={perf} />}
         {tab === "competitors" && <Competitors ws={ws} />}
         {tab === "calendar" && <Calendar items={items} patch={(id, b) => { patch(id, b).catch(() => {}); }} />}
+        {tab === "flows" && <GrowthAutomations ws={ws} canEdit={role !== "viewer"} />}
         {tab === "automation" && <Automation ws={ws} canAdmin={canAdmin} />}
         {tab === "publish" && <Publishing ws={ws} items={items} patch={patch} reload={load} />}
         {tab === "performance" && <Performance perf={perf} />}

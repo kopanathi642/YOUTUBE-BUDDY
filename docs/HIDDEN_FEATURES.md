@@ -139,3 +139,7 @@ Can't be "trained" here: the AI features use ready-made open models (Whisper, Ar
 |---|---|---|
 | 117 | Scheduled Workflows | AI Creative Automation |
 
+**Automation email (2026-11-28):** the "Also email me" switch in the Notify me box is greyed out until `SMTP_HOST` and `SMTP_FROM`
+(plus `SMTP_USER`/`SMTP_PASSWORD` if the mail server needs them) are set. Messages always appear in Growth → Automations.
+AI-written ideas, summaries and scripts in automations need an AI key (Groq/Claude/OpenAI or `LLM_BASE_URL`); without one they use honest templates.
+

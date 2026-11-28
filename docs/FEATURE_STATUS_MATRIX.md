@@ -109,6 +109,8 @@ Evidence: `backend/tests/test_editor_flow.py` (pytest, real Postgres + S3 protoc
 | AI Generator | Renamed from “AI Creation Universe” (v0.6); old `/ai-creation/*` links redirect | WORKING | |
 | Super | `/super` — stats, universe status, job board (filter, cancel), engines list, team, all projects | WORKING | |
 | Super | Automation, scheduled publishing, developer API | NOT_IMPLEMENTED | roadmap, non-clickable |
+| Growth | Automations (n8n-style canvas: schedule/upload/manual start, YouTube, Google Trends, Reddit, RSS, any web page, filter/if/only-new/limit, AI idea/summary, add idea, make video, notify, run workflow) | WORKING (local) | `tests/test_automations.py` 8/8 with fake websites; browser run 2026-11-28 (drag box, wire, run, schedule on). Live web sources not yet verified on the production server |
+| Growth | Automation email ("Notify me" → email) | BLOCKED | Needs `SMTP_HOST` + `SMTP_FROM`; messages show in the app inbox meanwhile |
 | Routing | `/editor`, `/editor/projects`, `/edit/:id`; old `/home` and `/projects` redirect | WORKING | |
 
 ## v0.6 — AI Generator Universe: 120 tools in 12 studios

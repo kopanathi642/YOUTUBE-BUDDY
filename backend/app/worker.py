@@ -460,6 +460,7 @@ HANDLERS = {"media.process": handle_media_process, "media.enrich": handle_media_
             "growth.produce": lambda ctx, tmp: __import__("app.growth_produce", fromlist=["produce"]).produce(ctx, tmp),
             "export.zip": lambda ctx, tmp: __import__("app.routers.compose", fromlist=["handle_zip"]).handle_zip(ctx, tmp),
             "growth.cycle": lambda ctx, tmp: __import__("app.growth_cycle", fromlist=["handle"]).handle(ctx, tmp),
+            "automation.run": lambda ctx, tmp: __import__("app.automation", fromlist=["handle"]).handle(ctx, tmp),
             "dub.prepare": lambda ctx, tmp: _dubbing().handle_prepare(ctx, tmp),
             "dub.translate": lambda ctx, tmp: _dubbing().handle_translate(ctx, tmp),
             "dub.render": lambda ctx, tmp: _dubbing().handle_render(ctx, tmp)}
@@ -588,6 +589,7 @@ def main():
     if not a.once and models_required():
         wait_for_models(stop)
     agent_t = 0.0
+    auto_t = 0.0
     while not stop.is_set():
         with open(ALIVE_FILE, "w") as f:
             f.write(str(time.time()))
@@ -603,6 +605,14 @@ def main():
                     growth_cycle.maybe_run_all(gdb)
             except Exception:  # noqa: BLE001
                 log.exception("agent check failed")
+        if not a.once and time.monotonic() - auto_t > 60:   # scheduled automations: checked every minute, busy or not
+            auto_t = time.monotonic()
+            try:
+                from . import automation
+                with session_factory()() as adb2:
+                    automation.due(adb2)
+            except Exception:  # noqa: BLE001
+                log.exception("automation schedule check failed")
         if a.once and not did:
             break
         if not did:

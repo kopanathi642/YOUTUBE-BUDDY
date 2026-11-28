@@ -227,6 +227,17 @@ The evidence for each item is tests in `backend/tests`, `frontend/src/*.test.ts`
 Ten pages, `routers/growth_studio.py`, `growth_engine.py`, `growth_produce.py`, `growth_cycle.py`, migration 0009. Full detail: `docs/GROWTH.md`.
 Tests: `tests/test_growth_studio.py` (4) and `e2e/growth.mjs` (11/11).
 
+### Growth → Automations (n8n-style, Nov 2026)
+Tab "Automations" in `/growth` (`frontend/src/pages/GrowthAutomations.tsx`, styles `.ga-*` in `growth.css`). Drag boxes on a canvas, wire them,
+run, and see what each box found. Server: `app/automation.py` (box catalogue, graph checks, runner, scheduler `due()`, 7 templates),
+`app/webfetch.py` (safe public-web reader: http/https on 80/443 only, public IPs only, re-checked per redirect, pinned connection, 2 MB,
+15 s), `routers/automations.py`, migration 0013 (`automations`, `automation_runs`, `automation_notices`), job `automation.run`.
+Boxes — start: Run now / On a schedule (every N h or daily at IST time) / On new upload · web: YouTube channel, YouTube search ideas,
+Google Trends, Reddit, RSS/Atom, any web page (text, headings, links or JSON) · decide: Filter, If/else, Only new, Limit · AI: video idea,
+summary (LLM if configured, honest templates otherwise) · do: add to Growth plan, make the video (≤3 a run, waits in Review), notify
+(inbox + email when SMTP is set), run a free video workflow on new uploads (≤5 a run). Never publishes; web text is untrusted data.
+The worker checks schedules every minute (busy or idle). Tests: `tests/test_automations.py` (8, fake local websites + private-IP guard).
+
 ### Shorts Creative Studio (`/shorts/:projectId`, Nov 2026)
 Multi-layer Shorts and Reels compositions: 6 layout styles plus the Shorts player preview, 6 ratios plus custom, 21 templates
 in 15 categories, layers, text, effects, keyframes, AI layout suggestions, batch export and ZIP.
@@ -317,7 +328,8 @@ AI_RUNS_PER_10MIN=1000 (on the server) + node e2e/ai_tools_audit.mjs
 - **Local models / speech stack:** `MODEL_CACHE`, `WHISPER_MODEL` (`small` default, or `medium`), `PIPER_BIN`, `MODELS_REQUIRED`, `MODELS_OFFLINE`, `DUB_SOURCES`, `DUB_TARGETS` (comma lists or `all`), `MT_MAX_LOADED`, `WHISPER_THREADS`
 - **Self-hosted writing model:** `LLM_BASE_URL`, `LLM_LOCAL_MODEL`, `LLM_LOCAL_TOOLS`, `LLM_MAX_TOKENS`, `LLM_TIMEOUT`
 - **Agent:** `AGENT_ENABLED`, `AGENT_RESEARCH_HOURS`, `AGENT_SOURCES`
-- **Test-only overrides:** `REAL_MODELS`, `GOOGLE_TOKEN_URL`, `GOOGLE_AUTH_URL`, `GOOGLE_REVOKE_URL`, `YOUTUBE_UPLOAD_URL`, `PEXELS_API_URL`, `PIXABAY_API_URL`
+- **Automation email (optional):** `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` — without them "Notify me" messages show in Growth → Automations only
+- **Test-only overrides:** `AUTOMATION_ALLOW_PRIVATE` (never in production), `TRENDS_RSS_URL`, `REDDIT_BASE_URL`, `REAL_MODELS`, `GOOGLE_TOKEN_URL`, `GOOGLE_AUTH_URL`, `GOOGLE_REVOKE_URL`, `YOUTUBE_UPLOAD_URL`, `PEXELS_API_URL`, `PIXABAY_API_URL`
 
 ## 8. AI integrations and model locations
 | Engine | Used for | Where the model comes from | Status |

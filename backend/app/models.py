@@ -411,3 +411,49 @@ class PageVisit(Base):
     browser: Mapped[str | None] = mapped_column(String(20))
     visitor: Mapped[str] = mapped_column(String(16), nullable=False)
     signed_in: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
+
+class Automation(Base, Timestamped):
+    """A Growth automation: an n8n-style graph of boxes (start → web sources → logic → AI → actions) that runs on demand,
+    on a schedule or when new media is uploaded. Web content it reads is untrusted data; actions only add ideas, make
+    videos that wait in Review, send notices or run free video workflows — nothing is ever published by an automation."""
+    __tablename__ = "automations"
+    id: Mapped[uuid.UUID] = uuid_pk()
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), index=True)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    graph: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    state: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)          # "only new" memory, last upload seen
+    next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_status: Mapped[str | None] = mapped_column(String(12))
+
+
+class AutomationRun(Base):
+    """One execution: what every box received and produced (a sample), like n8n's execution view."""
+    __tablename__ = "automation_runs"
+    id: Mapped[uuid.UUID] = uuid_pk()
+    automation_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("automations.id", ondelete="CASCADE"), index=True)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), index=True)
+    trigger: Mapped[str] = mapped_column(String(12), nullable=False, default="manual")   # manual | schedule | upload
+    status: Mapped[str] = mapped_column(String(12), nullable=False, default="queued")    # queued | running | succeeded | failed
+    nodes: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    summary: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    error: Mapped[str | None] = mapped_column(String(500))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AutomationNotice(Base):
+    """A message an automation left for the workspace (the "Notify me" box). Shown in Growth → Automations."""
+    __tablename__ = "automation_notices"
+    id: Mapped[uuid.UUID] = uuid_pk()
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), index=True)
+    automation_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("automations.id", ondelete="SET NULL"))
+    run_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("automation_runs.id", ondelete="SET NULL"))
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    items: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)           # [{title, url}]
+    emailed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
