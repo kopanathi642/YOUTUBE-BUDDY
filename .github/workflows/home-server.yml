@@ -76,19 +76,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
-      - name: Turn Microsoft Defender on, like on a normal laptop
+      - name: Microsoft Defender scans the setup, and is switched on like on a normal laptop
         shell: powershell
         run: |
-          Set-MpPreference -DisableRealtimeMonitoring $false -DisableBehaviorMonitoring $false -DisableScriptScanning $false -DisableIOAVProtection $false
+          & "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" -Scan -ScanType 3 -File "$pwd\deploy\home" -DisableRemediation
+          if ($LASTEXITCODE) { "Defender doesn't like something in deploy\home"; exit 1 }
+          foreach ($k in "Windows Defender", "Windows Advanced Threat Protection") { Remove-Item "HKLM:\SOFTWARE\Policies\Microsoft\$k" -Recurse -ErrorAction SilentlyContinue }
           Get-MpPreference | ForEach-Object { $_.ExclusionPath } | Where-Object { $_ } | ForEach-Object { Remove-MpPreference -ExclusionPath $_ }
-          Get-MpComputerStatus | Format-List AMRunningMode, RealTimeProtectionEnabled, BehaviorMonitorEnabled, AntivirusSignatureVersion
+          Set-MpPreference -DisableRealtimeMonitoring $false -DisableBehaviorMonitoring $false -DisableScriptScanning $false -DisableIOAVProtection $false
+          foreach ($i in 1..12) { if ((Get-MpComputerStatus).RealTimeProtectionEnabled) { break }; Start-Sleep -Seconds 5 }
+          Get-MpComputerStatus | Format-List RealTimeProtectionEnabled, BehaviorMonitorEnabled, AntivirusSignatureVersion, AntivirusSignatureLastUpdated
       - name: Rehearse SETUP-NEW-SERVER with Windows PowerShell 5.1
         shell: cmd
         run: powershell -NoProfile -ExecutionPolicy Bypass -File deploy\home\test\test-setup.ps1
       - name: What Defender said
         if: always()
         shell: powershell
-        run: Get-MpThreatDetection | Format-List; if (Get-MpThreatDetection) { exit 1 } else { "Defender found nothing to complain about" }
+        run: |
+          if (-not (Get-MpComputerStatus).RealTimeProtectionEnabled) { "Live protection could not be switched on here: only the scan above counts." }
+          $found = Get-MpThreatDetection; $found | Format-List; if ($found) { exit 1 } else { "no detections" }
       - name: The setup can be fetched from GitHub the way the pasted line does it
         shell: powershell
         run: |
