@@ -45,3 +45,10 @@ Rule: nothing on the ASUS changes without a written plan, a verified backup and 
 
 - Device shell has no internet (curl to youtubebuddy.com returns 000). Live checks go through the browser instead.
 - Screen control cannot see Computer Management (mmc.exe). Read-only data comes from the audit script instead.
+
+## 2026-12-23: ASUS lost, HP Victus becomes the server
+
+- The founder reported the ASUS laptop (server) as lost, with the backend, Docker and all user data. youtubebuddy.com was unreachable.
+- His decisions: new server = HP Victus; old data = "it's gone, start fresh"; the setup should use less of the laptop.
+- Prepared: `deploy/home/SETUP-NEW-SERVER.ps1`, `compose.light.yaml`, `BACKUP-LIGHT.ps1`. Not run on the HP yet.
+- The dual-laptop plan (HP as GPU worker for the ASUS over Tailscale) is on hold: there is only one laptop now.

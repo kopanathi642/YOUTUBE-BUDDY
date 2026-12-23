@@ -1,6 +1,6 @@
 # HANDOFF — YouTube Buddy X (working name)
 
-Last updated: 2026-11-08 (developer account, Connect channel + My channel insights, go-live guide for youtubebuddy.com). Read this first when you pick the project up in Claude Code.
+Last updated: 2026-12-23 (the ASUS server is lost; one-line setup for the HP Victus, light mode, sign-in fix). Older notes: 2026-11-08 (developer account, Connect channel + My channel insights, go-live guide for youtubebuddy.com). Read this first when you pick the project up in Claude Code.
 
 ## 1. Location
 - **GitHub:** https://github.com/kopanathi642/YOUTUBE-BUDDY, branch **`main`** (the repo is still **public**; the founder should make it private).
@@ -220,7 +220,13 @@ The evidence for each item is tests in `backend/tests`, `frontend/src/*.test.ts`
 - Tested in the sandbox with a simulated tunnel: health, Google sign-in config, CSP, HSTS, secure cookie, upload → worker → ready → signed playback (206), www redirect. **Not tested:** the real `cloudflared tunnel login/create`, which needs the founder's Cloudflare account.
 - Limits: the site is down when the PC is off; Cloudflare's free plan isn't meant for heavy video streaming. For scale, move to R2 + paid hosting (`render.yaml`).
 - **Azure for Students** ($100/yr, no card): `deploy/azure/README.md` + `deploy/azure/setup.sh` (installs Docker and 4 GB swap, clones the repo, creates .env, sets `MT_MAX_LOADED=1`). It runs the same `deploy/home` stack on a B2s VM (2 vCPU, 4 GiB) in Central India, about 3 months of credit. The script is syntax-checked and its .env step tested; the full script hasn't run on a real VM yet.
-- **Founder's server:** an old ASUS laptop (i3-6006U, 8 GB RAM, 233 GB SSD + 1 TB HDD, Ubuntu 24.04) running 24/7. Guide: `deploy/home/LINUX_LAPTOP.md`. `deploy/home/laptop-server.sh` sets no sleep with the lid closed, Docker at boot, runs `deploy/azure/setup.sh`, and adds a daily pg_dump at 03:30 (14 days, `BACKUP_DIR`, HDD). Syntax-checked; not run on the real laptop (no access from the sandbox).
+- **New server (2026-12-23):** the ASUS below is **lost, with all data**. The founder chose his **HP Victus with an empty database**, and "less usage".
+  - `deploy/home/SETUP-NEW-SERVER.ps1`, started by one pasted line (README, "The easy way"): installs what is missing (Git, WSL 2, Docker Desktop), new `.env`, new Cloudflare Tunnel (he signs in himself), build, start, checks, start with Windows, stay awake, optional nightly copy. Safe to run again; also the update button.
+  - Light mode, `compose.light.yaml`: AI models on first use instead of ~10 GB up front, worker jobs give way to the website, 30 MB of logs per service, and the worker restarts itself after 10 idle minutes when it holds more than `WORKER_RECYCLE_MB` (400).
+  - Measured on GitHub's Linux machine: whole site idle ~330 MB; worker 1.4 GB with voice + caption models loaded, 73 MB after giving them back; models for an English voice + captions 0.8 GB; app image 1.9 GB.
+  - Tested: `.github/workflows/home-server.yml` (sign-up, upload, AI voice, captions, export, memory restart, Cloudflare commands up to the sign-in, backup → new server → restore; the Windows script with a stand-in Docker). **Not tested:** the real HP, Docker Desktop's own installer and first start, and the founder's Cloudflare sign-in.
+  - Sign-in fix that an empty database makes urgent: `ADMIN_EMAILS`/`DEVELOPER_EMAILS` can't be registered with a password in production, and the first Google sign-in on an unverified password account removes that password and its sessions.
+- **Founder's old server (lost):** an old ASUS laptop (i3-6006U, 8 GB RAM, 233 GB SSD + 1 TB HDD, Ubuntu 24.04) running 24/7. Guide: `deploy/home/LINUX_LAPTOP.md`. `deploy/home/laptop-server.sh` sets no sleep with the lid closed, Docker at boot, runs `deploy/azure/setup.sh`, and adds a daily pg_dump at 03:30 (14 days, `BACKUP_DIR`, HDD). Syntax-checked; not run on the real laptop (no access from the sandbox).
 - Next step for the founder: move the youtubebuddy.com nameservers from BigRock to Cloudflare (README §2). That also fixes the current NXDOMAIN.
 
 ### Growth system (`/growth`, Nov 2026)

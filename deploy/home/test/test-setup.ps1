@@ -41,9 +41,9 @@ function Watch([int]$expect, $name, $command) {
   $script:Out = $Seen.Line -join "`n"
   Check "$name ends with code $expect" ($LASTEXITCODE -eq $expect)
 }
-function Setup([int]$expect, $name) {
+function Setup([int]$expect, $name, $public = $url) {
   [IO.File]::WriteAllText($test, [IO.File]::ReadAllText($button).Replace($github, $local))
-  Watch $expect $name "call $test -Yes -RepoUrl $Source -Local $url -Site $url -WaitMinutes 1"
+  Watch $expect $name "call $test -Yes -RepoUrl $Source -Local $url -Site $public -WaitMinutes 1"
 }
 
 Watch 11 "The pasted line on a new laptop without WSL 2" $line[0].Replace($github, $local)     # (really runs: wsl --install --no-distribution)
@@ -86,6 +86,17 @@ Check "the tunnel is kept" (([IO.File]::ReadAllText("$s\cloudflared\tunnel.json"
 Check "your own Docker limits are kept" ((Get-Content "$T\home\.wslconfig" -Raw) -eq $wsl)
 Check "one Cloudflare sign-in was enough" (@((Get-Content "$T\fake\docker-log.txt") -like "*tunnel login").Count -eq 1)
 Check "nothing was installed again" (@(Get-Content "$T\fake\winget-log.txt").Count -eq 1)
+
+Add-Content "$s\README.md" "changed by hand on the server"
+Add-Content "$Source\deploy\home\README.md" "changed on GitHub"
+git -C $Source -c user.name=t -c user.email=t@localhost commit -q -am "a newer version"
+Setup 0 "An update when a file was changed by hand"
+Check "the new version is there" ((Get-Content "$s\README.md" -Raw) -match "changed on GitHub")
+Check "the change made by hand is kept aside" (@(git -C $repo stash list).Count -eq 1)
+Check "passwords and tunnel are still kept" ([IO.File]::ReadAllText("$s\.env") -eq $envText -and (Test-Path "$s\cloudflared\tunnel.json"))
+
+Setup 10 "The public address doesn't answer yet" "http://127.0.0.1:18098"
+Check "it still does the last step, and says what to do" ($Out -match "sleep and nightly copy stay as you answered" -and $Out -match "Open it in your browser in 5 minutes")
 
 Move-Item "$s\.env" "$T\env-aside"
 Setup 10 "Passwords file lost while the database exists"

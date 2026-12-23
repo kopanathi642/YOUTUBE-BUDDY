@@ -193,7 +193,12 @@ try {
   Head 5 "Getting the app from GitHub"
   if (Test-Path (Join-Path $Repo ".git")) {
     git -C $Repo pull --ff-only origin main
-    if ($LASTEXITCODE) { StopHere "The copy in $Repo has changes of its own (or the internet dropped). Try again; if it stops here again, rename that folder to YOUTUBE-BUDDY-old and run this once more." }
+    if ($LASTEXITCODE) {
+      Note "Trying again, with files that were changed by hand put aside (git keeps them: 'git stash list')."
+      git -C $Repo -c user.name=setup -c user.email=setup@localhost stash push -m "put aside by YouTube Buddy setup"
+      git -C $Repo pull --ff-only origin main
+    }
+    if ($LASTEXITCODE) { StopHere "Could not get the newest version from GitHub (see the text above). Check the internet, then run this again." }
   }
   elseif ((Test-Path $Repo) -and (Get-ChildItem $Repo -Force | Select-Object -First 1)) {
     StopHere "The folder $Repo exists but is not a copy from GitHub. Rename it, then run this again."
@@ -288,10 +293,11 @@ try {
   Good "the site runs on this laptop"
   Quiet "docker image prune -f --filter label=com.docker.compose.project=youtubebuddy" | Out-Null   # leftovers of older versions of this app
   Info "Checking $Site from the internet"
-  if (WaitFor ([math]::Min(300, $WaitMinutes * 60)) { Answers "$Site/api/v1/health" }) { Good "$Site is ONLINE" }
+  $online = WaitFor ([math]::Min(300, $WaitMinutes * 60)) { Answers "$Site/api/v1/health" }
+  if ($online) { Good "$Site is ONLINE" }
   else {
     docker compose logs --tail 15 tunnel
-    StopHere "The site runs on this laptop, but $Site doesn't reach it yet. Wait 5 minutes and open it in your browser; if it still fails, send Claude a photo of the text above."
+    Note "$Site doesn't answer yet. First the last step, then more about that."
   }
 
   # -------------------------------------------------------------- 9
@@ -342,6 +348,7 @@ try {
     if ($allDone) { Set-Content -Path $answered -Value (Get-Date) }
   }
 
+  if (-not $online) { StopHere "The site runs on this laptop, but $Site doesn't reach it yet. Open it in your browser in 5 minutes: if it works, all is done. If not, send Claude a photo of the text above." }
   Write-Host ""
   Write-Host "DONE. $Site runs on this laptop." -ForegroundColor Green
   if ($first) {

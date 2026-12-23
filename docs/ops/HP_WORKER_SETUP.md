@@ -1,5 +1,7 @@
 # HP Victus 15: GPU worker setup (exact steps)
 
+> **On hold since 2026-12-23:** the ASUS is lost and the HP is now the server itself. See `deploy/home/README.md`.
+
 Role: `gpu-worker`. The HP never hosts the website or the database. It calls out to the ASUS, runs AI jobs, and sends verified results back. When it's off, the site keeps working and GPU jobs wait.
 
 Each stage ends with a check. **Do not start a stage that installs software until you've approved it** (marked ⚠). Write each result in `docs/ops/OPS_CHANGELOG.md`.

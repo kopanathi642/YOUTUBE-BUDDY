@@ -9,6 +9,10 @@ priority over local Qwen, Claude and OpenAI. `GROQ_MODEL` defaults to `openai/gp
 Use a Groq Free Plan account. These runs bypass premium credits and stop on quota errors,
 with no fallback to a paid provider. Live quality and connectivity await an account key and deployment.
 
+**New server, December 2026:** the lost ASUS had the free writing model (`llm` container) and the founder's keys in `.env` (Google OAuth, and
+Pexels/Pixabay if they were set). The new server starts without any of them, so the AI writing tools, stock library and YouTube publishing
+stay hidden until their keys are added to the new `.env`. A free `GROQ_API_KEY` is the lightest way to get AI writing back. Light mode hides nothing: AI models just download on first use.
+
 ## Editor Universe
 | Feature | Shows again when | Cost |
 |---|---|---|
