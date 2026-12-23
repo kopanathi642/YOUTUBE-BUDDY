@@ -1,0 +1,80 @@
+name: Home server
+# deploy/home for real: an empty server in light mode on Linux, and a rehearsal of the Windows setup script.
+on:
+  push:
+    branches: [main]
+    paths: ["deploy/home/**", "Dockerfile", "backend/app/worker.py", "backend/requirements.txt", ".github/workflows/home-server.yml"]
+  workflow_dispatch: {}
+jobs:
+  fresh-server:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    defaults: { run: { working-directory: deploy/home } }
+    steps:
+      - uses: actions/checkout@v4
+      - name: New passwords and light mode, like the setup script
+        run: |
+          docker compose run --rm -T setup
+          printf '\nCOMPOSE_PATH_SEPARATOR=:\nCOMPOSE_FILE=compose.yaml:compose.light.yaml\nWORKER_RECYCLE_IDLE_S=60\n' | sudo tee -a .env > /dev/null
+          docker compose config -q
+      - name: Build and start
+        run: |
+          docker compose pull -q db storage tunnel
+          docker compose build web
+          docker compose up -d db storage web worker
+          timeout 240 sh -c 'until curl -fs http://127.0.0.1:8000/api/v1/health; do sleep 3; done'; echo
+          docker compose ps
+          docker image ls
+          sleep 20; docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}\t{{.CPUPerc}}'
+      - name: Use the site (sign-up, upload, AI voice, captions, export)
+        run: |
+          docker compose exec -T web python - < test/smoke.py
+          docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}\t{{.CPUPerc}}'
+          docker compose exec -T worker du -sh /var/models
+      - name: The idle worker gives its memory back and still works
+        run: |
+          timeout 300 sh -c 'until [ "$(docker inspect -f "{{.RestartCount}}" youtubebuddy-worker-1)" -ge 1 ]; do sleep 5; done'
+          docker compose logs worker | grep "giv.* the memory back"
+          sleep 20; docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}\t{{.CPUPerc}}'
+      - name: The Cloudflare commands the setup script uses
+        run: |
+          echo "--- sign-in: must print a dash.cloudflare.com link (nobody signs in here)"
+          timeout 25 docker compose run --rm --no-deps -T --name yb-login tunnel tunnel login > "$RUNNER_TEMP/login.txt" 2>&1 || true
+          docker rm -f yb-login > /dev/null 2>&1 || true
+          sed 's/aud=.*/aud=.../' "$RUNNER_TEMP/login.txt"; grep -Eq '^https://dash\.cloudflare\.com/argotunnel\S+' "$RUNNER_TEMP/login.txt"
+          echo "--- running with only the tunnel's own key, without the sign-in file and under another name"
+          ID=11111111-2222-3333-4444-555555555555
+          printf '{"AccountTag":"0123456789abcdef0123456789abcdef","TunnelSecret":"%s","TunnelID":"%s","Endpoint":""}' "$(head -c 32 /dev/urandom | base64)" $ID | sudo tee cloudflared/tunnel.json > /dev/null
+          timeout 25 docker compose run --rm --no-deps -T --name yb-run tunnel > "$RUNNER_TEMP/run.txt" 2>&1 || true
+          docker rm -f yb-run > /dev/null 2>&1 || true
+          cat "$RUNNER_TEMP/run.txt"; grep -q "tunnelID=$ID" "$RUNNER_TEMP/run.txt"
+          sudo rm cloudflared/tunnel.json
+      - name: Nightly copy, then a lost laptop, then the copy on a new server
+        run: |
+          pwsh -NoProfile -File BACKUP-LIGHT.ps1 -Dest "$RUNNER_TEMP/copies"
+          ls -l "$RUNNER_TEMP/copies"
+          test -z "$(docker compose exec -T db sh -c 'ls /tmp/*.dump 2>/dev/null')"
+          docker compose down -v          # the laptop is gone (this test machine is thrown away anyway)
+          sudo rm .env
+          docker compose run --rm -T setup
+          printf '\nCOMPOSE_PATH_SEPARATOR=:\nCOMPOSE_FILE=compose.yaml:compose.light.yaml\n' | sudo tee -a .env > /dev/null
+          docker compose up -d db storage web worker
+          timeout 240 sh -c 'until curl -fs http://127.0.0.1:8000/api/v1/health; do sleep 3; done'; echo
+          # the restore steps from README.md
+          docker compose stop web worker
+          docker cp "$RUNNER_TEMP"/copies/db-*.dump youtubebuddy-db-1:/tmp/restore.dump
+          docker compose exec -T db pg_restore -U creator -d creator --clean --if-exists --no-owner /tmp/restore.dump
+          docker compose up -d db storage web worker
+          timeout 240 sh -c 'until curl -fs http://127.0.0.1:8000/api/v1/health; do sleep 3; done'; echo
+          docker compose exec -T -e ONLY=signin web python - < test/smoke.py
+      - if: failure()
+        run: docker compose ps -a; docker compose logs --tail 150
+  windows-setup:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Rehearse SETUP-NEW-SERVER with Windows PowerShell 5.1
+        shell: cmd
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File deploy\home\test\test-setup.ps1

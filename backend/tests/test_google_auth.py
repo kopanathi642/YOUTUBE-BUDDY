@@ -99,10 +99,37 @@ def test_links_existing_password_account_by_verified_email(make_client):
     email = f"linkme{uuid.uuid4().hex[:6]}@gmail.com"
     created = c.post("/api/v1/auth/signup", json={"email": email, "password": "correct horse battery", "display_name": "Linker"}).json()
     g = make_client().post("/api/v1/auth/google", json={"id_token": token(email=email, sub="uid-link-1")}).json()
-    assert g["user"]["id"] == created["user"]["id"] and g["user"]["google_linked"] and g["user"]["has_password"]
+    assert g["user"]["id"] == created["user"]["id"] and g["user"]["google_linked"]
+    # The password was set by someone who never proved the email is theirs: it and its open sessions stop working…
+    assert not g["user"]["has_password"]
+    assert c.get("/api/v1/auth/me").status_code == 401
+    assert make_client().post("/api/v1/auth/login", json={"email": email, "password": "correct horse battery"}).status_code == 401
+    # …while signing in with Google again keeps the other Google sessions
+    first, second = make_client(), make_client()
+    for x in (first, second):
+        assert x.post("/api/v1/auth/google", json={"id_token": token(email=email, sub="uid-link-1")}).status_code == 200
+    assert first.get("/api/v1/auth/me").status_code == 200
     # A *different* Google account claiming the same email cannot take it over
     r = make_client().post("/api/v1/auth/google", json={"id_token": token(email=email, sub="uid-attacker")})
     assert r.status_code == 409
+
+
+def test_owner_emails_cannot_be_claimed_with_a_password_in_production(make_client, monkeypatch):
+    """On an empty site a stranger could sign up as the admin first. In production those emails only work through Google."""
+    s = get_settings()
+    owner, helper = f"owner{uuid.uuid4().hex[:6]}@gmail.com", f"dev{uuid.uuid4().hex[:6]}@gmail.com"
+    monkeypatch.setattr(s, "admin_emails", owner)
+    monkeypatch.setattr(s, "developer_emails", helper)
+    monkeypatch.setattr(s, "env", "production")
+    monkeypatch.setattr(s, "cookie_secure", False)   # the test client talks plain http
+    for email in (owner, owner.upper(), f" {owner} ", helper):
+        r = make_client().post("/api/v1/auth/signup", json={"email": email, "password": "stranger-password", "display_name": "Stranger"})
+        assert r.status_code == 403 and "Google" in r.json()["detail"], email
+    ok = make_client().post("/api/v1/auth/signup", json={"email": f"user{uuid.uuid4().hex[:6]}@gmail.com",
+                                                       "password": "a-normal-password", "display_name": "User"})
+    assert ok.status_code == 201 and not ok.json()["is_platform_admin"]
+    me = make_client().post("/api/v1/auth/google", json={"id_token": token(email=owner, sub="uid-owner")}).json()
+    assert me["is_platform_admin"] and not me["user"]["has_password"]
 
 
 def test_disabled_when_not_configured(make_client, monkeypatch):

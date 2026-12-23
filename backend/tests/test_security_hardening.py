@@ -180,6 +180,49 @@ def test_worker_takes_no_job_until_models_verified(monkeypatch):
     monkeypatch.setenv("MODELS_REQUIRED", "0"); assert not worker.models_required()
 
 
+def test_idle_worker_gives_its_memory_back(monkeypatch):
+    """Light mode: a worker that sits idle while holding AI models exits (Docker starts a fresh one). It never does so
+    while a file is being processed, while it is small, or when the setting is off."""
+    import sys
+    import time
+    from app import agent, automation, growth_cycle, worker
+    for mod, fn in ((agent, "maybe_run"), (growth_cycle, "maybe_run_all"), (automation, "due")):
+        monkeypatch.setattr(mod, fn, lambda *a, **k: 0)
+    monkeypatch.setenv("MODELS_REQUIRED", "0")
+    monkeypatch.setattr(sys, "argv", ["worker"])
+    monkeypatch.setattr(worker, "RECYCLE_IDLE_S", 0.3)
+    handlers = {}
+    monkeypatch.setattr(worker.signal, "signal", lambda sig, h: handlers.__setitem__(sig, h))
+    log = []
+
+    def run(rss: float, setting: str, busy_lane: bool = False, stop_after: float = 3.0) -> float:
+        """Run the real main loop; return how long it lived. A watchdog ends it if it doesn't stop by itself."""
+        monkeypatch.setenv("WORKER_RECYCLE_MB", setting)
+        monkeypatch.setattr(worker, "rss_mb", lambda: rss)
+        t0, state = time.monotonic(), {"ingest": busy_lane}
+
+        def fake_process_one(worker_id, queues):
+            if time.monotonic() - t0 > stop_after:
+                handlers[worker.signal.SIGTERM]()   # watchdog: the same clean stop Docker asks for
+            if queues == ["ingest"] and state.pop("ingest", False):
+                time.sleep(1.2)    # a file that arrived just before the restart
+                log.append("ingest finished")
+                return True
+            return False
+        monkeypatch.setattr(worker, "process_one", fake_process_one)
+        worker.main()
+        return time.monotonic() - t0
+
+    assert run(rss=2500, setting="700") < 2.5                       # idle and big: restarts
+    assert run(rss=2500, setting="700", busy_lane=True) >= 1.2      # …but lets the file in progress finish first
+    assert log == ["ingest finished"]
+    assert run(rss=250, setting="700") >= 3.0                       # small: keeps running
+    assert run(rss=2500, setting="") >= 3.0                         # off by default: keeps running
+    assert worker.rss_mb() == 2500                                  # (patched)
+    monkeypatch.undo()
+    assert 20 < worker.rss_mb() < 20000                             # the real reading is sane
+
+
 def test_www_redirects_to_canonical_host_in_production(monkeypatch):
     from fastapi.testclient import TestClient
     from app.main import create_app

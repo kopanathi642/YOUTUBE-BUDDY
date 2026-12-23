@@ -536,6 +536,18 @@ def _mark_media_failed(db, job: Job, msg: str):
             db.commit()
 
 
+RECYCLE_IDLE_S = float(os.environ.get("WORKER_RECYCLE_IDLE_S") or 600)   # see WORKER_RECYCLE_MB in main()
+
+
+def rss_mb() -> float:
+    """Memory this process holds right now, in MB (0 where /proc isn't available)."""
+    try:
+        with open("/proc/self/statm") as f:
+            return int(f.read().split()[1]) * os.sysconf("SC_PAGE_SIZE") / 1e6
+    except (OSError, ValueError, AttributeError):
+        return 0.0
+
+
 def models_required() -> bool:
     """Production workers verify every speech/voice/translation model before taking ANY job (MODELS_REQUIRED, on by default
     in production). Development and tests skip it unless MODELS_REQUIRED=1."""
@@ -570,6 +582,11 @@ def main():
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     signal.signal(signal.SIGINT, lambda *_: stop.set())
     log.info(f"worker {worker_id} started queues={queues}")
+    lanes: list[threading.Thread] = []
+    last_work = [time.monotonic()]
+    # Light mode (compose.light.yaml): speech, voice and picture models stay in memory after a job. With WORKER_RECYCLE_MB set,
+    # a worker that has been idle for 10 minutes while holding more than that exits, and Docker starts a fresh, small one.
+    recycle_mb = float(os.environ.get("WORKER_RECYCLE_MB") or 0)
     if not a.once:
         # Uploads get their own lane so a new file is never stuck behind a long AI job, and they don't wait for the
         # speech/voice models check either (ingest needs none of them).
@@ -578,12 +595,16 @@ def main():
             def loop():
                 while not stop.is_set():
                     try:
-                        if not process_one(f"{worker_id}-{name}", [name]):
+                        if process_one(f"{worker_id}-{name}", [name]):
+                            last_work[0] = time.monotonic()
+                        else:
                             stop.wait(0.4)
                     except Exception:  # noqa: BLE001
                         log.exception(f"{name} lane error")
                         stop.wait(2)
-            threading.Thread(target=loop, name=name, daemon=True).start()
+            t = threading.Thread(target=loop, name=name, daemon=True)
+            t.start()
+            lanes.append(t)
         lane("ingest")
         lane("enrich")
     if not a.once and models_required():
@@ -614,6 +635,14 @@ def main():
             except Exception:  # noqa: BLE001
                 log.exception("automation schedule check failed")
         if a.once and not did:
+            break
+        if did:
+            last_work[0] = time.monotonic()
+        elif recycle_mb and not a.once and time.monotonic() - last_work[0] > RECYCLE_IDLE_S and rss_mb() > recycle_mb:
+            log.info(f"idle for {RECYCLE_IDLE_S / 60:.0f} minutes while holding {rss_mb():.0f} MB of models: restarting to give the memory back")
+            stop.set()
+            for t in lanes:   # a file that arrived this very moment is finished first
+                t.join()
             break
         if not did:
             stop.wait(get_settings().worker_poll_seconds)

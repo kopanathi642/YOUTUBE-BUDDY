@@ -1,14 +1,15 @@
 import re
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from ..shield import client_ip
 from ..config import get_settings
 from ..db import get_db
-from ..models import Role, User, Workspace, WorkspaceMember
+from ..models import Role, User, UserSession, Workspace, WorkspaceMember
 from ..firebase_auth import InvalidToken, verify_id_token
 from ..security import (audit, auth_limiter, create_session, current_user, hash_password, revoke_session,
                         verify_password)
@@ -106,7 +107,14 @@ def google_sign_in(body: GoogleIn, request: Request, response: Response, db: Ses
         if user:
             if user.firebase_uid and user.firebase_uid != uid:
                 raise HTTPException(409, "This email is linked to a different Google account")
-            user.firebase_uid = uid  # Google has verified ownership of this email, so linking is safe
+            if not user.email_verified:
+                # Whoever signed up with this email and a password never proved it's theirs; Google just did, for the person
+                # here now. So the old password and sessions stop working: otherwise a stranger could register your email first
+                # and keep a key to your account after you sign in.
+                user.password_hash = None
+                db.execute(update(UserSession).where(UserSession.user_id == user.id, UserSession.revoked_at.is_(None))
+                           .values(revoked_at=datetime.now(timezone.utc)))
+            user.firebase_uid = uid
             user.email_verified = True
         else:
             name = (claims.get("name") or email.split("@")[0])[:120]
@@ -130,6 +138,9 @@ def google_sign_in(body: GoogleIn, request: Request, response: Response, db: Ses
 @router.post("/signup", status_code=201)
 def signup(body: SignupIn, request: Request, response: Response, db: Session = Depends(get_db)):
     auth_limiter.check(f"signup:{client_ip(request)}")
+    s = get_settings()
+    if s.env not in ("development", "test") and body.email.lower() in s.admin_email_set | s.developer_email_set:
+        raise HTTPException(403, "Please use Continue with Google for this email")   # the owner's accounts can't be claimed with a password
     if db.scalar(select(func.count()).select_from(User).where(User.email == body.email)):
         raise HTTPException(409, "An account with this email already exists")
     inviter = find_referrer(db, body.ref)

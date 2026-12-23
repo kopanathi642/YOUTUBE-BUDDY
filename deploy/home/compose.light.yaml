@@ -1,0 +1,22 @@
+# Light mode: the same website, for a laptop you also use for other things (first used on the HP Victus, Dec 2026).
+# SETUP-NEW-SERVER.ps1 switches it on by adding these two lines to .env. Remove them, then `docker compose up -d`, for full mode:
+#   COMPOSE_PATH_SEPARATOR=:
+#   COMPOSE_FILE=compose.yaml:compose.light.yaml
+# How much of the laptop Docker may use in total is set for Windows in C:\Users\<you>\.wslconfig (memory, processors).
+
+x-small-logs: &small-logs            # logs can never fill the disk: at most ~30 MB per service
+  driver: local
+  options: { max-size: 10m, max-file: "3" }
+
+services:
+  db: { logging: *small-logs }
+  storage: { logging: *small-logs }
+  tunnel: { logging: *small-logs }
+  web: { logging: *small-logs }
+  worker:
+    logging: *small-logs
+    cpu_shares: 256                  # video and AI jobs give way to the website (normal weight is 1024)
+    environment:
+      MODELS_REQUIRED: "0"           # don't download ~10 GB of AI models up front: each one downloads (and is checked) on first use
+      WORKER_RECYCLE_MB: "400"       # after 10 idle minutes, give the memory of loaded AI models back (an idle worker needs ~100 MB)
+      WORKER_POLL_SECONDS: "2"       # look for new work a little less often
