@@ -56,7 +56,7 @@ elif line.startswith("compose run --rm --no-deps -T tunnel tunnel "):
         print("Please open the following URL and log in with your Cloudflare account:\n\n"
               "https://dash.cloudflare.com/argotunnel?aud=&callback=https%3A%2F%2Flogin.cloudflareaccess.org%2Ftest\n\n"
               "Leave cloudflared running to download the cert automatically.", file=sys.stderr, flush=True)
-        time.sleep(1)
+        time.sleep(6)          # somebody signs in
         (cf / "cert.pem").write_text("test certificate")
         print("You have successfully logged in.", file=sys.stderr)
     elif cmd[0] == "delete":

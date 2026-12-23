@@ -33,9 +33,10 @@ jobs:
           docker compose exec -T worker du -sh /var/models
       - name: The idle worker gives its memory back and still works
         run: |
-          timeout 300 sh -c 'until [ "$(docker inspect -f "{{.RestartCount}}" youtubebuddy-worker-1)" -ge 1 ]; do sleep 5; done'
-          docker compose logs worker | grep "giv.* the memory back"
+          timeout 300 sh -c 'until docker compose logs worker | grep "give the memory back"; do sleep 5; done'
           sleep 20; docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}\t{{.CPUPerc}}'
+          test "$(docker inspect -f '{{.RestartCount}}' youtubebuddy-worker-1)" = 1       # that one restart, and no crash while starting
+          docker compose exec -T -e ONLY=voice web python - < test/smoke.py
       - name: The Cloudflare commands the setup script uses
         run: |
           echo "--- sign-in: must print a dash.cloudflare.com link (nobody signs in here)"
@@ -75,6 +76,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
+      - name: Turn Microsoft Defender on, like on a normal laptop
+        shell: powershell
+        run: |
+          Set-MpPreference -DisableRealtimeMonitoring $false -DisableBehaviorMonitoring $false -DisableScriptScanning $false -DisableIOAVProtection $false
+          Get-MpPreference | ForEach-Object { $_.ExclusionPath } | Where-Object { $_ } | ForEach-Object { Remove-MpPreference -ExclusionPath $_ }
+          Get-MpComputerStatus | Format-List AMRunningMode, RealTimeProtectionEnabled, BehaviorMonitorEnabled, AntivirusSignatureVersion
       - name: Rehearse SETUP-NEW-SERVER with Windows PowerShell 5.1
         shell: cmd
         run: powershell -NoProfile -ExecutionPolicy Bypass -File deploy\home\test\test-setup.ps1
+      - name: What Defender said
+        if: always()
+        shell: powershell
+        run: Get-MpThreatDetection | Format-List; if (Get-MpThreatDetection) { exit 1 } else { "Defender found nothing to complain about" }
+      - name: The setup can be fetched from GitHub the way the pasted line does it
+        shell: powershell
+        run: |
+          try { $t = irm https://api.github.com/repos/kopanathi642/YOUTUBE-BUDDY/contents/deploy/home/SETUP-NEW-SERVER.ps1 -Headers @{Accept='application/vnd.github.raw'} }
+          catch { "not checked this time: $($_.Exception.Message)"; exit 0 }     # GitHub limits calls without sign-in per address; test machines share theirs
+          "got $($t.Length) characters: " + ($t -split "`n")[0]
+          if ($t -isnot [string] -or $t -notmatch "^# SETUP-NEW-SERVER") { exit 1 }

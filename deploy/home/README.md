@@ -6,14 +6,21 @@ Everything is free and needs no card:
 - A **Cloudflare Tunnel** connects https://youtubebuddy.com to your PC with HTTPS. You don't open any router ports and you don't need a fixed IP address.
 - Your **Firebase Google sign-in** (project `ytbuddy-3`) is already set up in `compose.yaml`.
 
-## The easy way: one file (new laptop, or updating the site)
+## The easy way: one line (new laptop, or updating the site)
 
-1. Download [`SETUP-NEW-SERVER.bat`](SETUP-NEW-SERVER.bat) and double-click it. If Windows shows a blue warning, click **More info → Run anyway**.
-2. It installs only what is missing (Git, WSL 2, Docker Desktop), makes new passwords, builds the site and starts it. If it asks for a restart, restart and double-click it again: it continues where it stopped.
+1. On the laptop, press the Windows key, type `cmd` and press Enter. Paste this line and press Enter:
+
+```bash
+powershell -ExecutionPolicy Bypass -c "irm https://api.github.com/repos/kopanathi642/YOUTUBE-BUDDY/contents/deploy/home/SETUP-NEW-SERVER.ps1 -Headers @{Accept='application/vnd.github.raw'} | iex"
+```
+
+2. It installs only what is missing (Git, WSL 2, Docker Desktop), makes new passwords, builds the site and starts it. If it asks for a restart, restart, then double-click **YouTube Buddy setup** on your Desktop: it continues where it stopped.
 3. Your browser opens Cloudflare once: sign in yourself, click **youtubebuddy.com → Authorize**.
 4. When it says **DONE**, open https://youtubebuddy.com and sign in with Google as kumarbhargav642@gmail.com.
 
-To **update** the site later, double-click the same file. It never deletes your database, uploads or passwords. What happened is in `C:\Users\<you>\YB-setup-log.txt` (no passwords in it).
+To **update** the site later, double-click **YouTube Buddy setup** on your Desktop. It never deletes your database, uploads or passwords. What happened is in `C:\Users\<you>\YB-setup-log.txt` (no passwords in it).
+
+(It is a line to paste, not a file to download, because Windows' Smart App Control refuses downloaded `.bat` and `.ps1` files.)
 
 **A laptop was lost?** First delete the old Cloudflare access: Cloudflare → My Profile → API Tokens → *Cloudflare Tunnel API Token* → ⋯ → Delete. Also sign the lost laptop out of GitHub and Google. Then run the setup on the new laptop and answer **Y** when it offers to delete the old connection.
 

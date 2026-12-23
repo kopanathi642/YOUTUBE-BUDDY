@@ -1,6 +1,7 @@
 """Uses a freshly started home server the way a creator does. Run inside the web container (it can reach the file storage):
      docker compose exec -T web python - < test/smoke.py            everything: sign-up, upload, AI voice, captions, export
      docker compose exec -T -e ONLY=signin web python - < test/smoke.py     only: the test account and its project are still there
+     docker compose exec -T -e ONLY=voice web python - < test/smoke.py      only: that, and one more AI voice
 Used by .github/workflows/home-server.yml on an empty server. It creates a test account, so don't run it on the live site."""
 import os
 import subprocess
@@ -80,11 +81,14 @@ def ffmpeg(*args):
 
 
 assert call("GET", "/health").status_code == 200
-if os.environ.get("ONLY") == "signin":
+if os.environ.get("ONLY"):
     me = signed_in(call("POST", "/auth/login", json={"email": EMAIL, "password": PASSWORD}))
-    names = [p["name"] for p in call("GET", f"/workspaces/{me['workspaces'][0]['id']}/projects").json()]
-    assert "Smoke test" in names, names
-    say(f"the account and its projects are there: {names}")
+    projects = {p["name"]: p["id"] for p in call("GET", f"/workspaces/{me['workspaces'][0]['id']}/projects").json()}
+    assert "Smoke test" in projects, projects
+    say(f"the account and its projects are there: {list(projects)}")
+    if os.environ["ONLY"] == "voice":
+        tool(projects["Smoke test"], "041", {"text": "The worker is back and still speaks.", "voice_id": "en-female"})
+        say("one more AI voice made")
     sys.exit(0)
 
 # On an empty site nobody may claim the owner's account with a password (its address is public in compose.yaml).

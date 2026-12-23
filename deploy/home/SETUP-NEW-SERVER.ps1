@@ -12,7 +12,9 @@
 #   9. keeps it online: starts Docker when you sign in; asks before changing sleep settings or making nightly copies
 # It never deletes a database, uploads or .env, never shows a password, and never turns on automatic Windows sign-in.
 #
-# Run it by double-clicking SETUP-NEW-SERVER.bat, which fetches the newest version of this file first.
+# Start it with the line in README.md ("The easy way"). It then puts a "YouTube Buddy setup" button on the Desktop that gets the
+# newest version of this file and runs it: to continue after a restart, and to update the site later.
+# (A line to paste, not a file to download: Windows' Smart App Control refuses downloaded .bat and .ps1 files.)
 # Needs Windows PowerShell 5.1 (built into Windows). Plain ASCII on purpose: 5.1 misreads other characters.
 
 param(
@@ -25,11 +27,14 @@ param(
 )
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
+# api.github.com, not raw.githubusercontent.com: some Indian internet providers block the second one
+$Self = "irm https://api.github.com/repos/kopanathi642/YOUTUBE-BUDDY/contents/deploy/home/SETUP-NEW-SERVER.ps1 -Headers @{Accept='application/vnd.github.raw'}"
+$Again = "paste the same line again"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 try { Start-Transcript -Path (Join-Path $env:USERPROFILE "YB-setup-log.txt") -Append | Out-Null } catch { }
 
 # ---------------------------------------------------------------- small helpers
-# Exit codes: 0 done, 10 stopped with a message, 11 restart needed. Anything else is a crash (the .bat then keeps the window open).
+# Exit codes: 0 done, 10 stopped with a message, 11 restart needed. Anything else: the Desktop button says it didn't work.
 function Head($n, $t) { Write-Host ""; Write-Host "== $n/9  $t" -ForegroundColor Cyan }
 function Good($t) { Write-Host "   OK    $t" -ForegroundColor Green }
 function Info($t) { Write-Host "   $t" }
@@ -41,13 +46,13 @@ function Finish([int]$code) {
 }
 function StopHere($why) {
   Write-Host ""; Write-Host "STOPPED: $why" -ForegroundColor Red
-  Write-Host "Nothing is lost. Fix this, then double-click the same file again: it continues where it stopped."
+  Write-Host "Nothing is lost. Fix this, then ${Again}: it continues where it stopped."
   Write-Host "Stuck? Send Claude a photo of this window."
   Finish 10
 }
 function RestartFirst($why) {
   Write-Host ""; Write-Host "RESTART NEEDED: $why" -ForegroundColor Yellow
-  Write-Host "Restart the laptop, sign in, then double-click the same file again: it continues where it stopped."
+  Write-Host "Restart the laptop, sign in, then ${Again}: it continues where it stopped."
   Finish 11
 }
 function Ask($question) {
@@ -84,6 +89,16 @@ function WslVersion {   # the version of WSL, or nothing when it isn't installed
   $t = (cmd /c "wsl --version 2>nul <nul" | Out-String) -replace "`0", ""
   if ($LASTEXITCODE -eq 0 -and $t -match '(\d+\.\d+\.\d+)') { return [version]$Matches[1] }
 }
+function SaveButton {
+  $desktop = [Environment]::GetFolderPath("Desktop")
+  if (-not $desktop) { $desktop = Join-Path $env:USERPROFILE "Desktop"; New-Item -ItemType Directory -Force -Path $desktop | Out-Null }
+  $lines = "@echo off", "title YouTube Buddy setup", "echo Getting the newest setup from GitHub...",
+           "powershell -NoProfile -ExecutionPolicy Bypass -Command ""& ([scriptblock]::Create(($Self))) %*""",
+           "set CODE=%ERRORLEVEL%",
+           "if %CODE%==0 exit /b 0", "if %CODE%==10 exit /b 10", "if %CODE%==11 exit /b 11",
+           "echo.", "echo It could not start. Check your internet, then double-click this again.", "pause", "exit /b %CODE%", ""
+  [IO.File]::WriteAllText((Join-Path $desktop "YouTube Buddy setup.bat"), ($lines -join "`r`n"))
+}
 function Install($label, $id, $page) {
   if (-not (Have "winget")) { StopHere "$label is missing. Install it from $page , then run this again." }
   Info "Installing $label. If it shows terms, read them and type Y to accept. If Windows asks for permission, click Yes."
@@ -113,8 +128,14 @@ try {
       StopHere "Virtualization is switched off in this laptop. Restart it and keep pressing F10 (HP), open Configuration, set 'Virtualization Technology' to Enabled, press F10 to save, then run this again."
     }
   }
-  if ($ram -lt 7) { Note "Docker recommends 8 GB of memory; this laptop has $ram GB, so it may be slow." }
+  if ($ram -lt 8) { Note "Docker recommends 8 GB of memory; this laptop has $ram GB, so it may be slow." }
   Good "this laptop can run the server"
+  try {
+    SaveButton
+    $Again = "double-click 'YouTube Buddy setup' on your Desktop"
+    Good "there is now a 'YouTube Buddy setup' button on your Desktop: use it to continue, or to update the site later"
+  }
+  catch { Note "The Desktop button could not be saved. To continue or update later, paste the same line again." }
 
   # -------------------------------------------------------------- 2
   Head 2 "Programs (installs only what is missing)"
@@ -257,12 +278,12 @@ try {
     if ($LASTEXITCODE) { StopHere "The download or build failed. If the text above says 'no such host' or 'lookup', double-click deploy\windows\fix-docker-dns.bat in $Repo . Then run this again." }
   }
   docker compose up -d
-  if ($LASTEXITCODE) { StopHere "The site did not start (see the text above)." }
-  Info "Waiting for the site to answer"
-  if (-not (WaitFor ($WaitMinutes * 60) { Answers "$Local/api/v1/health" })) {
+  $started = ($LASTEXITCODE -eq 0)
+  if ($started) { Info "Waiting for the site to answer" }
+  if (-not $started -or -not (WaitFor ($WaitMinutes * 60) { Answers "$Local/api/v1/health" })) {
     docker compose ps
     docker compose logs --tail 40 web
-    StopHere "The site started but doesn't answer yet. Send Claude a photo of the text above."
+    StopHere "The site did not start properly. Send Claude a photo of the text above."
   }
   Good "the site runs on this laptop"
   Quiet "docker image prune -f --filter label=com.docker.compose.project=youtubebuddy" | Out-Null   # leftovers of older versions of this app
@@ -285,40 +306,49 @@ try {
     Good "Docker and the site start by themselves when you sign in to Windows"
   }
   catch { Note "Do this yourself: Docker Desktop > Settings > General > 'Start Docker Desktop when you sign in'. Then the site comes back after a restart." }
-  if (Ask "Keep this laptop awake while it is plugged in, even with the lid closed? (The site is offline whenever it sleeps.)") {
-    powercfg /change standby-timeout-ac 0
-    powercfg /change hibernate-timeout-ac 0
-    powercfg /setacvalueindex SCHEME_CURRENT SUB_BUTTONS LIDACTION 0
-    powercfg /setactive SCHEME_CURRENT
-    if ($LASTEXITCODE) { Note "Windows didn't allow it. Do it yourself: Settings > System > Power > Sleep > Never (plugged in)." }
-    else { Good "stays awake while plugged in (on battery it sleeps as before)" }
-  }
-  if ($env:OneDrive) {
-    Info "Last time all data was lost with the laptop. A nightly copy of the database in your own OneDrive prevents that."
-    Info "It holds your users' names and emails (not videos, not passwords), so keep your Microsoft account protected."
-    if (Ask "Save that copy every night?") {
-      $backup = Join-Path $Stack "BACKUP-LIGHT.ps1"
-      & powershell -NoProfile -ExecutionPolicy Bypass -File $backup
-      if ($LASTEXITCODE) { Note "The first copy failed (see above), so no nightly copy was set up. Run this again later." }
-      else {
-        try {
-          $do = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File ""$backup"""
-          $at = New-ScheduledTaskTrigger -Daily -At "03:15"
-          $how = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 1)
-          Register-ScheduledTask -TaskName "YouTube Buddy nightly copy" -Action $do -Trigger $at -Settings $how -Force | Out-Null
-          Good "a copy is saved every night at 3:15 (or as soon as the laptop is on)"
+  $answered = Join-Path $env:LOCALAPPDATA "yb-setup-answered.txt"
+  $first = -not (Test-Path $answered)
+  if (-not $first) { Good "sleep and nightly copy stay as you answered (to be asked again, delete $answered)" }
+  else {
+    $allDone = $true
+    if (Ask "Keep this laptop awake while it is plugged in, even with the lid closed? (The site is offline whenever it sleeps.)") {
+      powercfg /change standby-timeout-ac 0
+      powercfg /change hibernate-timeout-ac 0
+      powercfg /setacvalueindex SCHEME_CURRENT SUB_BUTTONS LIDACTION 0
+      powercfg /setactive SCHEME_CURRENT
+      if ($LASTEXITCODE) { $allDone = $false; Note "Windows didn't allow it. Do it yourself: Settings > System > Power > Sleep > Never (plugged in)." }
+      else { Good "stays awake while plugged in (on battery it sleeps as before)" }
+    }
+    if ($env:OneDrive) {
+      Info "Last time all data was lost with the laptop. A nightly copy of the database in your own OneDrive prevents that."
+      Info "It holds your users' names and emails (not videos, not passwords), so keep your Microsoft account protected."
+      if (Ask "Save that copy every night?") {
+        $backup = Join-Path $Stack "BACKUP-LIGHT.ps1"
+        & powershell -NoProfile -ExecutionPolicy Bypass -File $backup
+        if ($LASTEXITCODE) { $allDone = $false; Note "The first copy failed (see above), so no nightly copy was set up. To try again, $Again." }
+        else {
+          try {
+            $do = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File ""$backup"""
+            $at = New-ScheduledTaskTrigger -Daily -At "03:15"
+            $how = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 1)
+            Register-ScheduledTask -TaskName "YouTube Buddy nightly copy" -Action $do -Trigger $at -Settings $how -Force | Out-Null
+            Good "a copy is saved every night at 3:15 (or as soon as the laptop is on)"
+          }
+          catch { $allDone = $false; Note "The first copy is saved, but Windows didn't allow the nightly schedule: $($_.Exception.Message)" }
         }
-        catch { Note "The first copy is saved, but Windows didn't allow the nightly schedule: $($_.Exception.Message)" }
       }
     }
+    else { Note "No OneDrive on this laptop, so there is no copy of your data outside it. See 'Nightly copy' in deploy\home\README.md." }
+    if ($allDone) { Set-Content -Path $answered -Value (Get-Date) }
   }
-  else { Note "No OneDrive on this laptop, so there is no copy of your data outside it. See 'Nightly copy' in deploy\home\README.md." }
 
   Write-Host ""
   Write-Host "DONE. $Site runs on this laptop." -ForegroundColor Green
-  Write-Host "  1. Open $Site and sign in with Google as kumarbhargav642@gmail.com."
-  Write-Host "  2. Settings > Payments admin: add your UPI and PayPal again (they were in the old database)."
-  Write-Host "  3. Keep the laptop plugged in and online. After a restart, sign in to Windows once."
+  if ($first) {
+    Write-Host "  1. Open $Site and sign in with Google as kumarbhargav642@gmail.com."
+    Write-Host "  2. Settings > Payments admin: add your UPI and PayPal again (they were in the old database)."
+    Write-Host "  3. Keep the laptop plugged in and online. After a restart, sign in to Windows once."
+  }
   Finish 0
 }
 catch {

@@ -27,24 +27,32 @@ $env:USERPROFILE = "$T\home"; $env:LOCALAPPDATA = "$T\local"; $env:APPDATA = "$T
 $env:FAKE_DIR = "$T\fake"; $env:FAKE_PORT = "18099"
 $repo = "$T\home\YOUTUBE-BUDDY"; $url = "http://127.0.0.1:18099"
 
-# the launcher gets the script from GitHub's website; here from this checkout, so that this very version is tested
-$bat = "$T\SETUP-NEW-SERVER.bat"
-$text = [IO.File]::ReadAllText((Join-Path $Stack "SETUP-NEW-SERVER.bat"))
-$web = "https://raw.githubusercontent.com/kopanathi642/YOUTUBE-BUDDY/main/deploy/home/SETUP-NEW-SERVER.ps1"
-Check "the launcher fetches the setup from your GitHub" ($text.Contains($web))
-[IO.File]::WriteAllText($bat, $text.Replace($web, "file:///" + (Join-Path $Stack "SETUP-NEW-SERVER.ps1").Replace("\", "/")))
-function Setup([int]$expect, $name) {
+# The first start is the line in README.md, later starts are the button it puts on the Desktop. Both get the script from GitHub;
+# here that part is swapped for this checkout, so that this very version is tested.
+$github = "irm https://api.github.com/repos/kopanathi642/YOUTUBE-BUDDY/contents/deploy/home/SETUP-NEW-SERVER.ps1 -Headers @{Accept='application/vnd.github.raw'}"
+$local = "Get-Content -Raw '" + (Join-Path $Stack "SETUP-NEW-SERVER.ps1") + "'"
+$line = @(Get-Content (Join-Path $Stack "README.md") | Where-Object { $_ -like "powershell -ExecutionPolicy Bypass -c *| iex*" })
+Check "README has exactly one line to paste, and it gets the setup from your GitHub" ($line.Count -eq 1 -and $line[0].Contains($github))
+$button = "$T\home\Desktop\YouTube Buddy setup.bat"; $test = "$T\button-under-test.bat"
+function Watch([int]$expect, $name, $command) {
   Write-Host ""; Write-Host "################ $name" -ForegroundColor Magenta
   $global:LASTEXITCODE = 0
-  $script:Out = (cmd /c "call ""$bat"" -Yes -RepoUrl ""$Source"" -Local $url -Site $url -WaitMinutes 1 <nul 2>&1" | ForEach-Object { Write-Host $_; $_ }) -join "`n"
+  $script:Seen = @(cmd /c "$command <nul 2>&1" | ForEach-Object { Write-Host $_; [pscustomobject]@{ At = Get-Date; Line = "$_" } })
+  $script:Out = $Seen.Line -join "`n"
   Check "$name ends with code $expect" ($LASTEXITCODE -eq $expect)
 }
+function Setup([int]$expect, $name) {
+  [IO.File]::WriteAllText($test, [IO.File]::ReadAllText($button).Replace($github, $local))
+  Watch $expect $name "call $test -Yes -RepoUrl $Source -Local $url -Site $url -WaitMinutes 1"
+}
 
-Setup 11 "New laptop without WSL 2"                     # (really runs: wsl --install --no-distribution)
-Check "it asks for a restart" ($Out -match "RESTART NEEDED: WSL 2 was installed")
+Watch 11 "The pasted line on a new laptop without WSL 2" $line[0].Replace($github, $local)     # (really runs: wsl --install --no-distribution)
+Check "it asks for a restart and says how to go on" ($Out -match "RESTART NEEDED: WSL 2 was installed" -and $Out -match "double-click 'YouTube Buddy setup' on your Desktop")
+Check "the Desktop button gets the setup from your GitHub" ([IO.File]::ReadAllText($button).Contains($github))
+Check "Windows doesn't see the button as a downloaded file" (-not (Get-Item $button -Stream Zone.Identifier -ErrorAction SilentlyContinue))
 New-Item "$T\fake\wsl" | Out-Null                       # after the restart WSL is there
 $env:FAKE_STARTUP = "3"      # Docker needs a moment to start; the first image build fails once
-Setup 0 "New laptop after the restart"
+Setup 0 "The Desktop button after the restart"
 Check "it installed Docker Desktop, and only that" ((Get-Content "$T\fake\winget-log.txt") -eq "winget install --id Docker.DockerDesktop -e --source winget")
 $s = "$repo\deploy\home"
 $log = Get-Content "$T\fake\docker-log.txt"
@@ -55,6 +63,8 @@ Check "it tried the failed build again" (@($log | Where-Object { $_ -eq "compose
 Check "both addresses point to the new tunnel" (($log -contains "compose run --rm --no-deps -T tunnel tunnel route dns -f $tunnel youtubebuddy.com") -and ($log -contains "compose run --rm --no-deps -T tunnel tunnel route dns -f $tunnel www.youtubebuddy.com"))
 Check "the old connection is deleted before the new one is made" ([array]::IndexOf($log, "compose run --rm --no-deps -T tunnel tunnel delete -f youtubebuddy") -lt [array]::IndexOf($log, ($log -like "*tunnel create*")[0]))
 Check "it showed the Cloudflare link" ($Out -match "copy this link into it: https://dash\.cloudflare\.com/argotunnel\?\S+")
+$shown = ($Seen | Where-Object { $_.Line -match "copy this link into it" })[0].At; $signed = ($Seen | Where-Object { $_.Line -match "successfully logged in" })[0].At
+Check "the link shows at once, not only after the sign-in ($([int]($signed - $shown).TotalSeconds) s earlier)" (($signed - $shown).TotalSeconds -gt 3)
 Check "no odd error text on screen" ($Out -notmatch "RemoteException|NativeCommandError")
 Check "the Cloudflare sign-in file is gone, the tunnel's own key stays" (-not (Test-Path "$s\cloudflared\cert.pem") -and (Test-Path "$s\cloudflared\tunnel.json"))
 Check "light mode is on, exactly once" ([regex]::Matches($envText, "(?m)^COMPOSE_FILE=compose\.yaml:compose\.light\.yaml\r?$").Count -eq 1)
@@ -69,7 +79,8 @@ Check "the nightly copy is planned" ($task.Actions[0].Arguments -like "*-File ""
 Start-ScheduledTask -TaskName "YouTube Buddy nightly copy"      # (its own window has no stand-in Docker: only proves Windows can start it)
 
 $wsl = Get-Content "$T\home\.wslconfig" -Raw
-Setup 0 "Running it again (this is also how the site is updated)"
+Setup 0 "The button again (this is also how the site is updated)"
+Check "it doesn't ask everything again" ($Out -notmatch "\[Y/N\]")
 Check "passwords are kept" ([IO.File]::ReadAllText("$s\.env") -eq $envText)
 Check "the tunnel is kept" (([IO.File]::ReadAllText("$s\cloudflared\tunnel.json") | ConvertFrom-Json).TunnelID -eq $tunnel)
 Check "your own Docker limits are kept" ((Get-Content "$T\home\.wslconfig" -Raw) -eq $wsl)
