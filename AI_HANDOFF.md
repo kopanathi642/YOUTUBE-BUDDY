@@ -5,8 +5,11 @@ lives, how to change it safely, and how to put changes live. Longer background: 
 Last updated: 23 Dec 2026.
 
 > **23 Dec 2026: the ASUS laptop that ran the site is lost**, with its database, uploads, `.env` and backups. The founder chose the
-> **HP Victus as the new server, with a new empty database**. Setup: the one line in `deploy/home/README.md` ("The easy way").
-> Until he has run it, youtubebuddy.com is offline. Anything below that names the ASUS is history.
+> **HP Victus as the new server, with a new empty database**. Until he has run the setup, youtubebuddy.com is offline. Anything below
+> that names the ASUS is history. Setup, on the HP: Windows key, `cmd`, Enter, paste this line (details: `deploy/home/README.md`):
+> ```
+> powershell -ExecutionPolicy Bypass -c "irm https://api.github.com/repos/kopanathi642/YOUTUBE-BUDDY/contents/deploy/home/SETUP-NEW-SERVER.ps1 -Headers @{Accept='application/vnd.github.raw'} | iex"
+> ```
 
 ---
 
