@@ -231,7 +231,8 @@ try {
     if (-not (Test-Path $creds)) {
       if (Ask "Delete the OLD Cloudflare connection, so the lost ASUS can never come online as youtubebuddy.com again?") {
         docker compose run --rm --no-deps -T tunnel tunnel delete -f youtubebuddy
-        if ($LASTEXITCODE) { Note "There was no old connection to delete (that's fine)." } else { Good "the ASUS is cut off" }
+        if ($LASTEXITCODE) { Note "Not deleted, see the line above. If it says there is no tunnel with that name, all is fine: it was already gone." }
+        else { Good "the ASUS is cut off" }
       }
       docker compose run --rm --no-deps -T tunnel tunnel create --credentials-file /root/.cloudflared/tunnel.json ("youtubebuddy-" + (Get-Date -Format "yyyyMMdd-HHmmss"))
       if ($LASTEXITCODE -or -not (Test-Path $creds)) { StopHere "Cloudflare did not create the new connection (see the text above)." }
@@ -274,12 +275,16 @@ try {
 
   # -------------------------------------------------------------- 9
   Head 9 "Keeping it online"
-  $exe = DockerExe
-  if ($exe) {
-    $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath("Startup")) "Docker Desktop.lnk"))
+  try {
+    $exe = DockerExe
+    if (-not $exe) { throw "Docker Desktop.exe is not in its usual folder" }
+    $startup = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\Startup"
+    New-Item -ItemType Directory -Force -Path $startup | Out-Null
+    $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $startup "Docker Desktop.lnk"))
     $lnk.TargetPath = $exe; $lnk.Save()
     Good "Docker and the site start by themselves when you sign in to Windows"
   }
+  catch { Note "Do this yourself: Docker Desktop > Settings > General > 'Start Docker Desktop when you sign in'. Then the site comes back after a restart." }
   if (Ask "Keep this laptop awake while it is plugged in, even with the lid closed? (The site is offline whenever it sleeps.)") {
     powercfg /change standby-timeout-ac 0
     powercfg /change hibernate-timeout-ac 0

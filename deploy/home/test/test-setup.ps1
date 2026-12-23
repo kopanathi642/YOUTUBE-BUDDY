@@ -23,7 +23,7 @@ Set-Content "$bin\winget.cmd" "@echo winget %*>>""$T\fake\winget-log.txt""", "@c
 Set-Content "$bin\wsl.cmd" "@if not exist ""$T\fake\wsl"" exit /b 1", "@echo WSL version: 2.6.1.0"
 Copy-Item "$env:SystemRoot\System32\hostname.exe" "$T\local\Programs\DockerDesktop\Docker Desktop.exe"
 $env:Path = "$bin;$installed;$env:Path"
-$env:USERPROFILE = "$T\home"; $env:LOCALAPPDATA = "$T\local"; $env:OneDrive = "$T\OneDrive"
+$env:USERPROFILE = "$T\home"; $env:LOCALAPPDATA = "$T\local"; $env:APPDATA = "$T\roaming"; $env:OneDrive = "$T\OneDrive"
 $env:FAKE_DIR = "$T\fake"; $env:FAKE_PORT = "18099"
 $repo = "$T\home\YOUTUBE-BUDDY"; $url = "http://127.0.0.1:18099"
 
@@ -62,7 +62,7 @@ foreach ($secret in ([regex]::Matches($envText, "(?m)^(?:POSTGRES_PASSWORD|S3_SE
   Check "no password on screen or in the log file" (-not $Out.Contains($secret.Groups[1].Value) -and -not (Get-Content "$T\home\YB-setup-log.txt" -Raw).Contains($secret.Groups[1].Value))
 }
 Check "Docker's limits are set" ((Get-Content "$T\home\.wslconfig" -Raw) -match "\[wsl2\]\s+memory=\dGB\s+processors=\d+\s+swap=4GB")
-Check "Docker starts when you sign in" (Test-Path (Join-Path ([Environment]::GetFolderPath("Startup")) "Docker Desktop.lnk"))
+Check "Docker starts when you sign in" (Test-Path "$T\roaming\Microsoft\Windows\Start Menu\Programs\Startup\Docker Desktop.lnk")
 Check "one copy of the database is in OneDrive" (@(Get-ChildItem "$T\OneDrive\YouTube Buddy backups\db-*.dump").Count -eq 1)
 $task = Get-ScheduledTask -TaskName "YouTube Buddy nightly copy"
 Check "the nightly copy is planned" ($task.Actions[0].Arguments -like "*-File ""$s\BACKUP-LIGHT.ps1""")

@@ -6,11 +6,64 @@ Everything is free and needs no card:
 - A **Cloudflare Tunnel** connects https://youtubebuddy.com to your PC with HTTPS. You don't open any router ports and you don't need a fixed IP address.
 - Your **Firebase Google sign-in** (project `ytbuddy-3`) is already set up in `compose.yaml`.
 
-Tested in the build sandbox (2026-11-08) with a simulated tunnel: the site, sign-up, secure cookies, upload → worker → playback, and the www → main address redirect all worked. The real tunnel login needs your Cloudflare account, so it hasn't been tested yet.
+## The easy way: one file (new laptop, or updating the site)
+
+1. Download [`SETUP-NEW-SERVER.bat`](SETUP-NEW-SERVER.bat) and double-click it. If Windows shows a blue warning, click **More info → Run anyway**.
+2. It installs only what is missing (Git, WSL 2, Docker Desktop), makes new passwords, builds the site and starts it. If it asks for a restart, restart and double-click it again: it continues where it stopped.
+3. Your browser opens Cloudflare once: sign in yourself, click **youtubebuddy.com → Authorize**.
+4. When it says **DONE**, open https://youtubebuddy.com and sign in with Google as kumarbhargav642@gmail.com.
+
+To **update** the site later, double-click the same file. It never deletes your database, uploads or passwords. What happened is in `C:\Users\<you>\YB-setup-log.txt` (no passwords in it).
+
+**A laptop was lost?** First delete the old Cloudflare access: Cloudflare → My Profile → API Tokens → *Cloudflare Tunnel API Token* → ⋯ → Delete. Also sign the lost laptop out of GitHub and Google. Then run the setup on the new laptop and answer **Y** when it offers to delete the old connection.
+
+### Light mode
+
+The setup switches on `compose.light.yaml`, made for a laptop you also use for other things:
+
+| | Light mode | Full mode |
+|---|---|---|
+| AI models | each downloads on first use (Hindi + English captions and dubbing: about 1 GB) | all of them up front (about 10 GB) |
+| Memory of loaded AI models | given back after 10 idle minutes | kept |
+| Video and AI jobs | give way to the website | same priority as the website |
+| Logs | at most about 30 MB per service | no limit |
+
+- The first use of an AI tool takes longer, because its model downloads then.
+- Docker's total share of the laptop is in `C:\Users\<you>\.wslconfig` (the setup writes 6 GB of memory and half the processors, or 4 GB on a laptop with less than 16 GB). Change the numbers there, then restart the laptop.
+- For full mode, delete the two `COMPOSE_` lines in `.env`, then `docker compose up -d`.
+
+### Nightly copy (so a lost laptop never means lost data again)
+
+If you say yes, `BACKUP-LIGHT.ps1` saves a copy of the database in your OneDrive every night (folder *YouTube Buddy backups*, newest 14 kept). It holds accounts, projects and plans, **not** the uploaded videos and not `.env`. By hand, or into another folder:
+
+```bash
+powershell -ExecutionPolicy Bypass -File BACKUP-LIGHT.ps1 -Dest "E:\YB copies"
+```
+
+To put a copy back (also on a new laptop, after the setup has finished), in `YOUTUBE-BUDDY\deploy\home`. This **replaces** everything in the current database:
+
+```bash
+docker compose stop web worker
+```
+```bash
+docker cp "C:\Users\<you>\OneDrive\YouTube Buddy backups\db-<date>.dump" youtubebuddy-db-1:/tmp/restore.dump
+```
+```bash
+docker compose exec db pg_restore -U creator -d creator --clean --if-exists --no-owner /tmp/restore.dump
+```
+```bash
+docker compose up -d
+```
+
+On a new laptop the encryption key in `.env` is new, so YouTube channels must be connected again.
+
+---
+
+The rest of this page does the same by hand.
 
 ## What your PC needs
 
-- Windows 10/11 (64-bit), **8 GB RAM minimum, 16 GB better**, and about **40 GB free disk** (the AI models alone are about 10 GB).
+- Windows 10/11 (64-bit), **8 GB RAM minimum, 16 GB better**, and about **40 GB free disk** in full mode (the AI models alone are about 10 GB) or **20 GB** in light mode.
 - It must stay **switched on and connected** while people use the site. Set Windows Settings → System → Power → Sleep to **Never** (plugged in).
 - Home broadband is fine. Your upload speed limits how fast people can stream videos.
 
@@ -80,7 +133,7 @@ docker compose up -d --build
 ## Limits to know (honest)
 
 - When the PC is off, asleep or offline, the site is down. Cloudflare shows an error page until the PC is back.
-- All files live on this PC. Back them up: copy `.env` and `cloudflared\` somewhere safe, and from time to time export the database with `docker compose exec db pg_dump -U creator creator > backup.sql`.
+- All files live on this PC. Use the nightly copy above for the database, and keep `.env` somewhere safe yourself. Uploaded videos are not copied anywhere.
 - Cloudflare's free plan limits each upload request to 100 MB. The app uploads in 16 MB parts, so big videos still work.
 - Cloudflare's free plan isn't designed for heavy video streaming. For the first users and testing it's fine. Once you have many viewers or paying users, move the files to a proper storage service: Cloudflare R2 (10 GB free, but it needs a card) or a paid server. `render.yaml` is ready for that.
 - Paid AI is switched off (`AI_*_BUDGET_USD=0`). Only the free models run, at ₹0.
